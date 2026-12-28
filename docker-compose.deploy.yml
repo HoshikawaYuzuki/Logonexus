@@ -1,0 +1,161 @@
+# HTTPS Single-Origin Deployment through Cloudflare Tunnel
+# Note: Dev PostgreSQL workflow remains separate in docker-compose.yml (port 5433).
+# APP_ORIGIN must match the HTTPS hostname in docker/cloudflared/config.yml.
+
+name: logonexus-deploy
+
+services:
+  postgres:
+    image: logonexus-postgres:19.0-trixie-r1
+    pull_policy: never
+    container_name: logonexus-deploy-postgres
+    build:
+      context: ./docker/postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-logonexus}
+      POSTGRES_USER: ${POSTGRES_USER:-logonexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg_data:/var/lib/postgresql
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-logonexus} -d ${POSTGRES_DB:-logonexus}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  api:
+    image: logonexus-api:10.0.16-r1
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: src/Logonexus.Api/Dockerfile
+    # Single API + Background Worker replica (ADR-005). Scale concurrency only inside BackgroundWorker options.
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: 8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-logonexus};Username=${POSTGRES_USER:-logonexus};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      FrontendUrl: ${APP_ORIGIN:?Set APP_ORIGIN to the public HTTPS origin}
+      EmailVerification__Smtp__Host: ${SMTP_HOST:-}
+      EmailVerification__Smtp__Port: ${SMTP_PORT:-587}
+      EmailVerification__Smtp__EnableSsl: ${SMTP_ENABLE_SSL:-true}
+      EmailVerification__Smtp__Username: ${SMTP_USERNAME:-}
+      EmailVerification__Smtp__Password: ${SMTP_PASSWORD:-}
+      EmailVerification__Smtp__FromEmail: ${SMTP_FROM_EMAIL:-}
+      EmailVerification__Smtp__FromName: ${SMTP_FROM_NAME:-Logonexus}
+      EmailVerification__Smtp__TimeoutSeconds: ${SMTP_TIMEOUT_SECONDS:-15}
+      DataProtection__KeysPath: /app/keys
+      Admin__KeyDirectory: /app/admin-secrets
+      FileStorage__RootPath: /app/storage
+      Database__ApplyMigrationsOnStartup: "true"
+      ReverseProxy__EnableForwardedHeaders: "true"
+      # Only cloudflared may supply forwarding headers. No application ports are published.
+      ReverseProxy__TrustAllProxies: "false"
+      ReverseProxy__KnownProxies__0: ${LOGONEXUS_TUNNEL_IP:-172.30.91.2}
+      ReverseProxy__UseCloudflareConnectingIp: "true"
+      Security__RequireSecureCookies: "true"
+      BackgroundWorker__MaxConcurrentJobs: ${LOGONEXUS_MAX_CONCURRENT_JOBS:-1}
+      BackgroundWorker__MaxConcurrentJobsPerOwner: ${LOGONEXUS_MAX_CONCURRENT_JOBS_PER_OWNER:-1}
+      BackgroundWorker__MaxConcurrentJobsPerProvider: ${LOGONEXUS_MAX_CONCURRENT_JOBS_PER_PROVIDER:-1}
+      AiService__Enabled: ${AI_SERVICE_ENABLED:-true}
+      AiService__Provider: ${AI_SERVICE_PROVIDER:-Gemini}
+      AiService__DefaultModel: ${AI_SERVICE_DEFAULT_MODEL:-gemini-3.5-flash-lite}
+      AiCredentials__GeminiApiKey: ${AI_GEMINI_API_KEY:-}
+      AiCredentials__OpenAiApiKey: ${AI_OPENAI_API_KEY:-}
+      AiCredentials__DeepSeekApiKey: ${AI_DEEPSEEK_API_KEY:-}
+      AiCredentials__DeepSeekApiKeyFile: ${AI_DEEPSEEK_API_KEY_FILE:-}
+      Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      Google__CredentialsFile: /run/secrets/google-oauth.json
+    volumes:
+      # Exact file only. Set the source with scripts/configure-google-oauth.ps1.
+      - type: bind
+        source: ${GOOGLE_OAUTH_CLIENT_FILE:-./docker/google-oauth.empty.json}
+        target: /run/secrets/google-oauth.json
+        read_only: true
+        bind:
+          create_host_path: false
+      # Keep the Data Protection key ring and protected administrator overrides in separate volumes.
+      - dataprotection_keys:/app/keys
+      # Persists uploaded original binary files outside PostgreSQL (ADR-009).
+      - admin_secrets:/app/admin-secrets
+      - document_storage:/app/storage
+    networks:
+      default:
+      ingress:
+        ipv4_address: ${LOGONEXUS_API_IP:-172.30.91.3}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "dotnet", "Logonexus.Api.dll", "--healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    image: logonexus-frontend:22.24.0-r1
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: src/frontend/Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOST: 0.0.0.0
+      AUTH_API_ORIGIN: http://api:8080
+      ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the public HTTPS origin}
+    networks:
+      ingress:
+        ipv4_address: ${LOGONEXUS_FRONTEND_IP:-172.30.91.4}
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.1
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/cloudflared/config.yml", "--metrics", "127.0.0.1:2000", "run"]
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 20s
+    volumes:
+      - type: bind
+        source: ${CLOUDFLARED_CONFIG_FILE:-./docker/cloudflared/config.yml}
+        target: /etc/cloudflared/config.yml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CLOUDFLARED_CREDENTIALS_FILE:?Set CLOUDFLARED_CREDENTIALS_FILE to the tunnel credentials JSON path}
+        target: /etc/cloudflared/credentials.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      ingress:
+        ipv4_address: ${LOGONEXUS_TUNNEL_IP:-172.30.91.2}
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  ingress:
+    ipam:
+      config:
+        - subnet: ${LOGONEXUS_INGRESS_SUBNET:-172.30.91.0/29}
+
+volumes:
+  pg_data:
+  dataprotection_keys:
+  admin_secrets:
+  document_storage:

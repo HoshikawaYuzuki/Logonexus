@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Logonexus.Api</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.*" />
+    <PackageReference Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.*" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="7.2.*" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="9.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.*">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Logonexus.Core\Logonexus.Core.csproj" />
+    <ProjectReference Include="..\Logonexus.Module.Identity\Logonexus.Module.Identity.csproj" />
+    <ProjectReference Include="..\Logonexus.Module.Ai\Logonexus.Module.Ai.csproj" />
+    <ProjectReference Include="..\Logonexus.Module.Documents\Logonexus.Module.Documents.csproj" />
+    <ProjectReference Include="..\Logonexus.Module.Knowledge\Logonexus.Module.Knowledge.csproj" />
+    <ProjectReference Include="..\Logonexus.Module.Workspace\Logonexus.Module.Workspace.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Logonexus.Tests.Integration</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>Logonexus.Tests.Unit</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <Content Update="appsettings.Local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+</Project>

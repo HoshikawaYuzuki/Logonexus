@@ -1,0 +1,29 @@
+services:
+  postgres:
+    build:
+      context: ./docker/postgres
+      dockerfile: Dockerfile
+      labels:
+        org.opencontainers.image.base.name: "docker.io/library/postgres:19.0-trixie"
+        org.opencontainers.image.title: "logonexus-postgres"
+        org.opencontainers.image.version: "19.0-trixie"
+    image: logonexus-postgres:19.0-trixie-r1
+    pull_policy: never
+    container_name: logonexus-postgres
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: logonexus_dev
+      POSTGRES_USER: logonexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logonexus -d logonexus_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:

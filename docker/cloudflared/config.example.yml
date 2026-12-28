@@ -1,0 +1,17 @@
+# Copy to config.yml and replace the UUID and every app.example.com value.
+# APP_ORIGIN in .env must be https://app.example.com (without a trailing slash).
+# cloudflared reads this file literally. Shell variables are not expanded here.
+tunnel: 00000000-0000-0000-0000-000000000000
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  - hostname: app.example.com
+    path: ^/api(/.*)?$
+    service: http://api:8080
+    originRequest:
+      httpHostHeader: app.example.com
+  - hostname: app.example.com
+    service: http://frontend:3000
+    originRequest:
+      httpHostHeader: app.example.com
+  - service: http_status:404

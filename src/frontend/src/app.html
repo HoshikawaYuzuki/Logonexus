@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link id="app-favicon" rel="icon" type="image/svg+xml" href="%sveltekit.assets%/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Organize tasks, schedules, notes and documents together in your Logonexus workspace." />
+    <script nonce="%sveltekit.nonce%">
+      (() => {
+        const root = document.documentElement;
+        root.dataset.theme = 'light';
+        try { root.dataset.theme = localStorage.getItem('logonexus.theme') === 'dark' ? 'dark' : 'light'; } catch {}
+        const browserTheme = matchMedia('(prefers-color-scheme: dark)');
+        const favicon = document.getElementById('app-favicon');
+        const updateFavicon = () => {
+          favicon.href = root.dataset.theme === 'dark' || browserTheme.matches
+            ? '%sveltekit.assets%/favicon-dark.svg' : '%sveltekit.assets%/favicon.svg';
+        };
+        updateFavicon();
+        new MutationObserver(updateFavicon).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+        browserTheme.addEventListener('change', updateFavicon);
+      })();
+    </script>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="off" data-sveltekit-preload-code="off" class="antialiased">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>
